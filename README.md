@@ -21,7 +21,7 @@ Jika Supabase belum dikonfigurasi, aplikasi tetap bisa dibuka dalam **mode demo 
 ## 2. Siapkan database Supabase
 1. Buat project di https://supabase.com
 2. Buka SQL Editor.
-3. Salin seluruh isi `supabase/schema.sql`, lalu jalankan.
+3. Salin seluruh isi `supabase-schema.sql`, lalu jalankan.
 4. Buka Authentication → Users, buat akun admin.
 5. Salin UUID akun admin dari Authentication → Users.
 6. Jalankan SQL berikut dengan mengganti UUID:
@@ -68,3 +68,7 @@ git push -u origin main
 - Nilai omzet dihitung dari pesanan berstatus selain `Dibatalkan`; laporan penjualan yang sudah terealisasi menggunakan status `Selesai`.
 - Kolom stok merupakan stok kemasan/produk yang dapat diperbarui admin. Ini bukan sistem inventaris bahan baku otomatis.
 - Integrasi WhatsApp gateway, pembayaran online, printer struk, ongkir otomatis, dan multi-cabang belum diaktifkan pada versi awal.
+
+
+## Struktur repository
+Semua file aplikasi sengaja diletakkan langsung pada root repository agar mudah diunggah dan tidak perlu masuk ke folder `src`, `lib`, atau `supabase`.
