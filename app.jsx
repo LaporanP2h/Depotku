@@ -228,8 +228,6 @@ function LoginModal({onClose,onSubmit}){
 }
 function Field({label,required,children}){return <label className="field"><span className="field-label">{label}{required&&<i>*</i>}</span>{children}</label>}
 function Modal({title,onClose,children}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose}><X size={19}/></button></div>{children}</div></div>}
-export default App;
-
 
 function App(){
   const [dark,setDark]=useState(()=>localStorage.getItem('depot-habibi-theme')==='dark');
