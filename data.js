@@ -111,3 +111,28 @@ export function subscribeAuth(callback){
   return ()=>data.subscription.unsubscribe();
 }
 export { isSupabaseConfigured };
+
+
+const qrDemoKey = 'depot-habibi-payment-qr';
+export async function getPaymentQr(){
+  if(!isSupabaseConfigured) return localStorage.getItem(qrDemoKey) || '';
+  const {data,error}=await supabase.from('app_settings').select('value').eq('key','payment_qr_url').maybeSingle();
+  if(error) throw error;
+  return data?.value || '';
+}
+export async function savePaymentQr(file){
+  if(!isSupabaseConfigured){
+    const dataUrl=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);
+    });
+    localStorage.setItem(qrDemoKey,dataUrl);return dataUrl;
+  }
+  const ext=(file.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const path=`payment-qr-${Date.now()}.${ext}`;
+  const {error:uploadError}=await supabase.storage.from('depot-assets').upload(path,file,{upsert:true,contentType:file.type||'image/png'});
+  if(uploadError) throw uploadError;
+  const {data}=supabase.storage.from('depot-assets').getPublicUrl(path);
+  const {error:settingError}=await supabase.from('app_settings').upsert({key:'payment_qr_url',value:data.publicUrl},{onConflict:'key'});
+  if(settingError) throw settingError;
+  return data.publicUrl;
+}

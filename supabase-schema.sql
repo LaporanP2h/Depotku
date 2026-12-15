@@ -210,3 +210,34 @@ $$;
 
 revoke all on function public.create_public_order(jsonb,jsonb) from public;
 grant execute on function public.create_public_order(jsonb,jsonb) to anon, authenticated;
+
+
+-- QRIS payment image configuration. Public can read the active QR URL.
+create table if not exists public.app_settings (
+  key text primary key,
+  value text not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.app_settings enable row level security;
+drop policy if exists "public read app settings" on public.app_settings;
+create policy "public read app settings" on public.app_settings for select using (true);
+drop policy if exists "staff manage app settings" on public.app_settings;
+create policy "staff manage app settings" on public.app_settings for all
+using (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'))
+with check (exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+
+-- Publicly readable QR image bucket; only authenticated admin can upload/change files.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('depot-assets','depot-assets',true,5242880,array['image/png','image/jpeg','image/webp'])
+on conflict (id) do update set public=true, file_size_limit=5242880, allowed_mime_types=array['image/png','image/jpeg','image/webp'];
+
+drop policy if exists "public view depot assets" on storage.objects;
+create policy "public view depot assets" on storage.objects for select
+using (bucket_id = 'depot-assets');
+drop policy if exists "admin upload depot assets" on storage.objects;
+create policy "admin upload depot assets" on storage.objects for insert
+with check (bucket_id = 'depot-assets' and exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
+drop policy if exists "admin update depot assets" on storage.objects;
+create policy "admin update depot assets" on storage.objects for update
+using (bucket_id = 'depot-assets' and exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'))
+with check (bucket_id = 'depot-assets' and exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));

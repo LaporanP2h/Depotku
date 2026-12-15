@@ -11,7 +11,7 @@ import {
 import {
   createOrder, getCustomers, getOrders, getProducts, login, logout, saveCustomer,
   saveProduct, subscribeOrders, updateOrder, getSession, getProfile, subscribeAuth,
-  isSupabaseConfigured
+  isSupabaseConfigured, getPaymentQr, savePaymentQr
 } from './data.js';
 
 const money = n => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n||0));
@@ -22,7 +22,7 @@ const statusClass = s => 'status status-'+s.toLowerCase().replaceAll(' ','-');
 const todayStart = () => {const d=new Date();d.setHours(0,0,0,0);return d;};
 const configName = import.meta.env.VITE_DEPOT_NAME || 'Depot Habibi';
 
-function App(){
+function AdminApp(){
   const [page,setPage]=useState('dashboard');
   const [orders,setOrders]=useState([]);
   const [products,setProducts]=useState([]);
@@ -72,7 +72,8 @@ function App(){
     {id:'orders',label:'Pesanan Masuk',icon:ShoppingBag},
     {id:'products',label:'Produk & Stok',icon:Package},
     {id:'customers',label:'Pelanggan',icon:Users},
-    {id:'history',label:'Riwayat Transaksi',icon:FileClock}
+    {id:'history',label:'Riwayat Transaksi',icon:FileClock},
+    {id:'settings',label:'Pengaturan QRIS',icon:Settings}
   ];
   const activeOrders=orders.filter(o=>!['Selesai','Dibatalkan'].includes(o.status));
   const todayOrders=orders.filter(o=>new Date(o.created_at)>=todayStart());
@@ -134,6 +135,7 @@ function App(){
         {page==='products'&&<ProductsPage products={products} onNew={()=>setProductModal(true)} onEdit={p=>{setSelectedOrder(null);setProductModal(p);}}/>}
         {page==='customers'&&<CustomersPage customers={customers} orders={orders}/>}
         {page==='history'&&<HistoryPage orders={orders} dateFilter={dateFilter} setDateFilter={setDateFilter} onSelect={setSelectedOrder}/>}
+        {page==='settings'&&<PaymentSettings notify={notify}/>}
       </div>
       <footer className="footer">© {new Date().getFullYear()} {configName}. Built for better service.</footer>
     </main>
@@ -226,4 +228,80 @@ function LoginModal({onClose,onSubmit}){
 }
 function Field({label,required,children}){return <label className="field"><span className="field-label">{label}{required&&<i>*</i>}</span>{children}</label>}
 function Modal({title,onClose,children}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><div className="modal"><div className="modal-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose}><X size={19}/></button></div>{children}</div></div>}
+export default App;
+
+
+function App(){
+  const [dark,setDark]=useState(()=>localStorage.getItem('depot-habibi-theme')==='dark');
+  const [admin,setAdmin]=useState(false);
+  const [passwordOpen,setPasswordOpen]=useState(false);
+  const [password,setPassword]=useState('');
+  const [error,setError]=useState('');
+  useEffect(()=>{localStorage.setItem('depot-habibi-theme',dark?'dark':'light');},[dark]);
+  return <div className={dark?'theme-dark app-root':'app-root'}>
+    <button className="theme-toggle" onClick={()=>setDark(v=>!v)} title="Ganti mode tampilan">{dark?<span>☀️ Mode Siang</span>:<span>🌙 Mode Malam</span>}</button>
+    {admin?<><AdminApp/><button className="store-return" onClick={()=>setAdmin(false)}>← Kembali ke Toko</button></>:<Storefront onAdmin={()=>{setPassword('');setError('');setPasswordOpen(true);}}/>}
+    {passwordOpen&&<div className="modal-backdrop"><form className="modal admin-gate" onSubmit={e=>{e.preventDefault();if(password===(import.meta.env.VITE_ADMIN_GATE_PASSWORD||'admin123')){setAdmin(true);setPasswordOpen(false);setError('');}else setError('Password admin salah. Coba lagi.');}}>
+      <div className="modal-head"><h3>Area Admin Depot Habibi</h3><button type="button" className="icon-btn" onClick={()=>setPasswordOpen(false)}><X/></button></div>
+      <p className="muted-copy">Masukkan password untuk membuka dashboard pengelola.</p>
+      <label className="field"><span className="field-label">Password Admin</span><input autoFocus type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Masukkan password" /></label>
+      {error&&<p className="gate-error">{error}</p>}
+      <button className="btn btn-primary btn-block">Buka Dashboard Admin</button>
+    </form></div>}
+  </div>;
+}
+
+function Storefront({onAdmin}){
+  const [products,setProducts]=useState([]);
+  const [cart,setCart]=useState({});
+  const [loading,setLoading]=useState(true);
+  const [checkout,setCheckout]=useState(false);
+  const [success,setSuccess]=useState(null);
+  const [qr,setQr]=useState('');
+  const [form,setForm]=useState({name:'',phone:'',address:'',fulfillment:'delivery',notes:''});
+  const [busy,setBusy]=useState(false);
+  const [toast,setToast]=useState('');
+  const [search,setSearch]=useState('');
+  const [category,setCategory]=useState('Semua');
+  const [refresh,setRefresh]=useState(0);
+  const notify=m=>{setToast(m);setTimeout(()=>setToast(''),3000);};
+  useEffect(()=>{Promise.all([getProducts(),getPaymentQr()]).then(([p,q])=>{setProducts(p.filter(x=>x.active!==false));setQr(q);}).catch(e=>notify(e.message||'Gagal memuat toko')).finally(()=>setLoading(false));},[refresh]);
+  const items=products.filter(p=>(p.name+' '+(p.description||'')).toLowerCase().includes(search.toLowerCase()));
+  const cartItems=products.filter(p=>Number(cart[p.id]||0)>0);
+  const total=cartItems.reduce((sum,p)=>sum+Number(p.price)*Number(cart[p.id]),0);
+  async function submit(e){
+    e.preventDefault();if(!cartItems.length)return;
+    setBusy(true);
+    try{
+      const order=await createOrder({customer_name:form.name,customer_phone:form.phone,customer_address:form.address,fulfillment:form.fulfillment,notes:form.notes,source:'online',payment_method:'Transfer',payment_status:'Belum Dibayar',items:cartItems.map(p=>({product_id:p.id,product_name:p.name,quantity:Number(cart[p.id]),unit:p.unit,price:Number(p.price)}))});
+      await saveCustomer({name:form.name,phone:form.phone,address:form.address});
+      const currentQr=await getPaymentQr();setQr(currentQr);setSuccess(order);setCart({});setCheckout(false);notify('Pesanan berhasil dikirim!');
+    }catch(err){notify(err.message||'Pesanan belum berhasil dikirim.');}
+    finally{setBusy(false);}
+  }
+  return <div className="storefront">
+    <header className="shop-header"><div className="shop-brand"><div className="brand-mark"><Droplets size={25}/></div><div><b>DEPOT HABIBI</b><small>Air bersih, hidup lebih segar</small></div></div><nav><a href="#produk">Produk</a><a href="#layanan">Layanan</a><button className="shop-cart" onClick={()=>setCheckout(true)}><ShoppingBag size={17}/> Keranjang <b>{cartItems.reduce((s,p)=>s+Number(cart[p.id]),0)}</b></button><button className="admin-link" onClick={onAdmin}>Admin</button></nav></header>
+    <section className="shop-hero">
+      <div className="hero-copy"><span className="hero-kicker"><span/> AIR MINUM ISI ULANG BERKUALITAS</span><h1>Segarnya air,<br/><em>semudah</em> satu klik.</h1><p>Pesan air minum isi ulang Depot Habibi. Praktis, cepat, dan siap diantar ke rumah Anda.</p><a className="hero-cta" href="#produk">Jelajahi Produk <ArrowUpRight size={17}/></a><div className="hero-trust"><span><Check size={14}/> Praktis dipesan</span><span><Check size={14}/> Layanan antar</span><span><Check size={14}/> Pemesanan mudah</span></div></div>
+      <div className="hero-machine" aria-label="Ilustrasi mesin air bergerak"><div className="machine-glow"/><div className="water-orbit orbit-one"/><div className="water-orbit orbit-two"/><div className="machine"><div className="machine-top"><span/><span/><span/></div><div className="machine-label"><Droplets size={30}/><b>HABIBI</b><small>PURE WATER</small></div><div className="machine-screen"><i/><i/><i/></div><div className="machine-tap"><span/></div><div className="machine-drip"/></div><div className="water-drop drop-a">💧</div><div className="water-drop drop-b">💧</div><div className="water-drop drop-c">✦</div><div className="floating-bubble bubble-a"/><div className="floating-bubble bubble-b"/></div>
+    </section>
+    <section className="shop-benefits" id="layanan"><div><span>01</span><b>Pesan Online</b><small>Pilih produk kapan saja.</small></div><div><span>02</span><b>Pembayaran QRIS</b><small>Scan QR saat checkout.</small></div><div><span>03</span><b>Antar / Ambil</b><small>Pilih sesuai kebutuhan.</small></div></section>
+    <section className="shop-products" id="produk"><div className="shop-section-head"><div><span className="hero-kicker">PILIHAN DEPOT HABIBI</span><h2>Produk pilihan kami</h2><p>Produk air minum dan kebutuhan depot tersedia di sini.</p></div><div className="shop-search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Cari produk..."/></div></div>
+      {loading?<div className="shop-empty">Memuat produk...</div>:<div className="shop-product-grid">{items.map((p,i)=><article className="shop-product-card" key={p.id}><div className={`shop-product-art art-${i%4}`}><div className="bottle-shape"><div className="bottle-cap"/><div className="bottle-water"/></div><span className="product-tag">DEPOT HABIBI</span></div><div className="shop-product-info"><div className="shop-product-title">{p.name}</div><p>{p.description||'Air minum pilihan untuk kebutuhan harian Anda.'}</p><div className="shop-price-row"><b>{money(p.price)}</b><small>/ {p.unit}</small></div><button className="add-cart-btn" onClick={()=>setCart(v=>({...v,[p.id]:Number(v[p.id]||0)+1}))}><Plus size={16}/> Tambah ke Keranjang</button></div></article>)}{!items.length&&<div className="shop-empty">Produk belum tersedia atau tidak ditemukan.</div>}</div>}
+    </section>
+    <footer className="shop-footer"><div className="shop-brand"><div className="brand-mark"><Droplets size={21}/></div><div><b>DEPOT HABIBI</b><small>Kesegaran untuk setiap hari.</small></div></div><span>© {new Date().getFullYear()} Depot Habibi. Semua hak dilindungi.</span></footer>
+    {checkout&&<div className="modal-backdrop"><div className="modal checkout-modal"><div className="modal-head"><h3>Checkout Pesanan</h3><button className="icon-btn" onClick={()=>setCheckout(false)}><X/></button></div>{!cartItems.length?<div className="empty-state"><ShoppingBag/><b>Keranjang masih kosong</b><p>Tambahkan produk terlebih dahulu.</p></div>:<form className="form-stack" onSubmit={submit}><div className="checkout-items">{cartItems.map(p=><div key={p.id}><span>{p.name} × {cart[p.id]}</span><b>{money(p.price*cart[p.id])}</b></div>)}</div><div className="total-box"><span>Total pembayaran</span><b>{money(total)}</b></div><label className="field"><span className="field-label">Nama lengkap</span><input required value={form.name} onChange={e=>setForm(v=>({...v,name:e.target.value}))}/></label><label className="field"><span className="field-label">Nomor WhatsApp</span><input required value={form.phone} onChange={e=>setForm(v=>({...v,phone:e.target.value}))} placeholder="08xxxxxxxxxx"/></label><label className="field"><span className="field-label">Alamat pengantaran</span><textarea value={form.address} onChange={e=>setForm(v=>({...v,address:e.target.value}))} rows="2" placeholder="Alamat lengkap jika diantar"/></label><label className="field"><span className="field-label">Metode penerimaan</span><select value={form.fulfillment} onChange={e=>setForm(v=>({...v,fulfillment:e.target.value}))}><option value="delivery">Diantar ke alamat</option><option value="pickup">Ambil sendiri di depot</option></select></label><label className="field"><span className="field-label">Catatan</span><textarea rows="2" value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label><button className="btn btn-primary btn-block" disabled={busy}>{busy?'Mengirim pesanan...':'Buat Pesanan & Lanjut Bayar'}</button></form>}</div></div>}
+    {success&&<div className="modal-backdrop"><div className="modal payment-modal"><div className="modal-head"><h3>Pesanan berhasil dibuat!</h3><button className="icon-btn" onClick={()=>setSuccess(null)}><X/></button></div><div className="payment-success"><div className="success-check"><Check/></div><b>{success.order_code}</b><span>Total pembayaran</span><strong>{money(success.total)}</strong></div><div className="payment-qr"><h4>Scan QRIS untuk pembayaran</h4>{qr?<img src={qr} alt="QRIS pembayaran Depot Habibi"/>:<div className="qr-placeholder"><Droplets size={30}/><b>QRIS belum tersedia</b><small>Admin belum mengunggah QRIS pembayaran.</small></div>}<p>Pastikan nama merchant sesuai sebelum menyelesaikan pembayaran.</p></div><button className="btn btn-primary btn-block" onClick={()=>setSuccess(null)}>Selesai</button></div></div>}
+    {toast&&<div className="toast"><Check size={17}/>{toast}</div>}
+  </div>;
+}
+
+function PaymentSettings({notify}){
+  const [qr,setQr]=useState(''),[file,setFile]=useState(null),[preview,setPreview]=useState(''),[busy,setBusy]=useState(false);
+  useEffect(()=>{getPaymentQr().then(setQr).catch(e=>notify(e.message||'Gagal mengambil QRIS'));},[]);
+  useEffect(()=>{if(!file){setPreview('');return;}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url);},[file]);
+  async function save(){if(!file)return;setBusy(true);try{const url=await savePaymentQr(file);setQr(url);setFile(null);setPreview('');notify('QRIS berhasil diperbarui.');}catch(e){notify(e.message||'Gagal mengunggah QRIS.');}finally{setBusy(false);}}
+  return <div className="stack-lg"><div className="page-intro"><div><h2>Pengaturan Pembayaran QRIS</h2><p>QRIS yang diunggah di sini akan tampil pada halaman pembayaran pelanggan.</p></div></div><section className="panel qr-settings"><div><h3>QRIS Depot Habibi</h3><p>Unggah gambar QRIS terbaru. Setiap perubahan akan digunakan untuk checkout berikutnya.</p><label className="upload-zone"><input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setFile(e.target.files?.[0]||null)}/><Package size={25}/><b>Pilih gambar QRIS</b><small>PNG, JPG atau WEBP · Maksimal 5 MB</small></label>{file&&<button className="btn btn-primary" onClick={save} disabled={busy}>{busy?'Mengunggah...':'Simpan QRIS Baru'}</button>}</div><div className="qr-preview">{(preview||qr)?<img src={preview||qr} alt="QRIS aktif"/>:<div className="qr-placeholder"><Droplets size={30}/><b>Belum ada QRIS</b><small>Unggah QRIS agar pelanggan dapat membayar.</small></div>}<span>QRIS aktif untuk pelanggan</span></div></section><div className="demo-banner"><CircleAlert size={17}/><span>Jika memakai Supabase, upload QRIS memerlukan akun admin Supabase yang sudah login dan role profil <b>admin</b>. Mode demo menyimpan QRIS di browser perangkat ini saja.</span></div></div>;
+}
+
 export default App;

@@ -72,3 +72,26 @@ git push -u origin main
 
 ## Struktur repository
 Semua file aplikasi sengaja diletakkan langsung pada root repository agar mudah diunggah dan tidak perlu masuk ke folder `src`, `lib`, atau `supabase`.
+
+
+## Pembaruan storefront & QRIS
+- Pengunjung membuka halaman toko terlebih dahulu dan hanya melihat katalog produk.
+- Pelanggan menambahkan produk ke keranjang, mengisi detail pesanan, lalu mengirim pesanan.
+- Setelah pesanan dibuat, halaman checkout menampilkan QRIS aktif yang diatur admin.
+- Mode siang/malam tersimpan di browser.
+- Ilustrasi mesin air memiliki animasi ringan; pengguna yang mengaktifkan pengurangan animasi di perangkat akan mendapat animasi minimal.
+- Tombol Admin membuka gerbang password awal `admin123`.
+- Di dashboard admin terdapat menu **Pengaturan QRIS** untuk mengganti gambar QRIS.
+
+## Login dan keamanan admin
+Password `admin123` adalah gerbang tampilan sisi browser sesuai permintaan awal. Password ini **bukan autentikasi aman** karena kode frontend dapat diperiksa oleh pengguna yang mahir. Untuk operasional dengan data pelanggan/transaksi sungguhan, admin tetap harus login menggunakan akun Supabase Authentication dan profilnya memiliki role `admin`. Jangan gunakan gerbang frontend ini sebagai satu-satunya perlindungan data.
+
+## QRIS Supabase
+1. Jalankan ulang/eksekusi tambahan SQL pada `supabase-schema.sql` agar tabel `app_settings` dan bucket `depot-assets` dibuat.
+2. Buat akun admin pada Supabase Authentication.
+3. Pastikan profil akun admin memiliki `role = 'admin'`.
+4. Dari dashboard aplikasi, lakukan login Supabase melalui tombol Login Admin.
+5. Buka **Pengaturan QRIS**, unggah gambar QRIS resmi (PNG/JPG/WEBP, maks. 5 MB), lalu simpan.
+6. Pengunjung akan melihat QRIS terbaru pada checkout berikutnya.
+
+Mode demo menyimpan gambar QRIS di browser lokal saja, sehingga tidak dibagikan ke perangkat pelanggan lain. Untuk penggunaan multi-perangkat wajib konfigurasi Supabase Storage dan database.
